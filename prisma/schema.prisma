@@ -1,0 +1,205 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+// User management
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  name         String
+  passwordHash String   @map("password_hash")
+  phone        String?
+  isActive     Boolean  @default(true) @map("is_active")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  roleUsers     RoleUser[]
+  judgeAssignments JudgeAssignment[]
+  createdPenalties Penalty[] @relation("CreatedBy")
+  approvedComments JudgeComment[] @relation("ApprovedBy")
+
+  @@map("users")
+}
+
+// Role-based access control
+model Role {
+  id          String @id @default(cuid())
+  name        String @unique // admin, committee, judge
+  description String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  roleUsers RoleUser[]
+
+  @@map("roles")
+}
+
+model RoleUser {
+  id     String @id @default(cuid())
+  userId String @map("user_id")
+  roleId String @map("role_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  // Relations
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, roleId])
+  @@map("role_user")
+}
+
+// Competition management
+model Competition {
+  id          String    @id @default(cuid())
+  name        String
+  description String?
+  startsAt    DateTime  @map("starts_at")
+  endsAt      DateTime  @map("ends_at")
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  participants    Participant[]
+  judgeAssignments JudgeAssignment[]
+  criteria         Criteria[]
+  scores           Score[]
+  penalties        Penalty[]
+  judgeComments    JudgeComment[]
+
+  @@map("competitions")
+}
+
+// Participant management
+model Participant {
+  id             String    @id @default(cuid())
+  competitionId  String    @map("competition_id")
+  fullName       String    @map("full_name")
+  orderNumber    Int       @map("order_number")
+  institution    String?
+  isActive       Boolean   @default(true) @map("is_active")
+  isDisqualified Boolean   @default(false) @map("is_disqualified")
+  isCurrent      Boolean   @default(false) @map("is_current")
+  finishedAt     DateTime? @map("finished_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  competition   Competition   @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  scores        Score[]
+  penalties     Penalty[]
+  judgeComments JudgeComment[]
+
+  @@unique([competitionId, orderNumber])
+  @@map("participants")
+}
+
+// Judge assignment to competitions
+model JudgeAssignment {
+  id            String @id @default(cuid())
+  competitionId String @map("competition_id")
+  userId        String @map("user_id")
+  judgeField    String @map("judge_field") // Vocal, Technique, etc.
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  // Relations
+  competition Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  criteria    Criteria[]
+
+  @@unique([competitionId, userId, judgeField])
+  @@map("judge_assignments")
+}
+
+// Scoring criteria
+model Criteria {
+  id              String  @id @default(cuid())
+  competitionId   String  @map("competition_id")
+  judgeAssignmentId String? @map("judge_assignment_id")
+  name            String
+  weight          Float   // percentage, e.g., 25.0 for 25%
+  maxScore        Float   @map("max_score") // maximum score for this criteria
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  competition Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  judgeAssignment JudgeAssignment? @relation(fields: [judgeAssignmentId], references: [id], onDelete: SetNull)
+  scores      Score[]
+
+  @@map("criteria")
+}
+
+// Individual scores
+model Score {
+  id            String  @id @default(cuid())
+  competitionId String  @map("competition_id")
+  participantId String  @map("participant_id")
+  judgeId       String  @map("judge_id")
+  criteriaId    String  @map("criteria_id")
+  score         Float
+  note          String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  competition Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  criteria    Criteria    @relation(fields: [criteriaId], references: [id], onDelete: Cascade)
+
+  @@unique([participantId, judgeId, criteriaId])
+  @@map("scores")
+}
+
+// Penalties for participants
+model Penalty {
+  id            String  @id @default(cuid())
+  competitionId String  @map("competition_id")
+  participantId String  @map("participant_id")
+  value         Float   // positive value to be subtracted
+  reason        String
+  createdById   String  @map("created_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  competition Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  createdBy   User @relation("CreatedBy", fields: [createdById], references: [id])
+
+  @@map("penalties")
+}
+
+// Judge comments (for public display)
+model JudgeComment {
+  id            String    @id @default(cuid())
+  competitionId String    @map("competition_id")
+  participantId String    @map("participant_id")
+  judgeId       String    @map("judge_id")
+  comment       String
+  isApproved    Boolean   @default(false) @map("is_approved")
+  approvedById  String?   @map("approved_by_id")
+  approvedAt    DateTime? @map("approved_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  // Relations
+  competition Competition @relation(fields: [competitionId], references: [id], onDelete: Cascade)
+  participant Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  approvedBy  User? @relation("ApprovedBy", fields: [approvedById], references: [id])
+
+  @@map("judge_comments")
+}
